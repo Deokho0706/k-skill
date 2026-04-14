@@ -277,6 +277,60 @@ async function fetchTrend({ assetType, dealType, lawdCd, months = 6, aptName, nu
   return { trend: results };
 }
 
+const COMPLEX_BASE_URL = "https://apis.data.go.kr/1613000/AptListService2/getAptList";
+
+async function fetchComplexList({ lawdCd, q, numOfRows = 50, serviceKey, fetchImpl }) {
+  const url = new URL(COMPLEX_BASE_URL);
+  url.searchParams.set("lawdCd", lawdCd);
+  url.searchParams.set("numOfRows", String(numOfRows));
+  url.searchParams.set("pageNo", "1");
+  url.searchParams.set("serviceKey", serviceKey);
+
+  const doFetch = fetchImpl || globalThis.fetch;
+  let response;
+  try {
+    response = await doFetch(url.toString(), { signal: AbortSignal.timeout(20000) });
+  } catch (err) {
+    return { error: "upstream_timeout", message: `Upstream request failed: ${err.message}` };
+  }
+
+  if (!response.ok) {
+    return { error: "upstream_error", message: `Upstream returned ${response.status}` };
+  }
+
+  const xmlText = await response.text();
+  const parsed = parseXmlItems(xmlText);
+  if (parsed.error) return parsed;
+
+  let complexes = parsed.items
+    .map((itemXml) => {
+      const completionYmd = extractTag(itemXml, "completionYmd");
+      const roadNm = extractTag(itemXml, "roadNm");
+      const bonbun = extractTag(itemXml, "roadNmBonbun");
+      return {
+        code: extractTag(itemXml, "aptCode"),
+        name: extractTag(itemXml, "aptName"),
+        district: extractTag(itemXml, "umdNm"),
+        road_address: [roadNm, bonbun].filter(Boolean).join(" "),
+        jibun: extractTag(itemXml, "jibun"),
+        total_households: parseIntValue(extractTag(itemXml, "totalHouseHoldCount")),
+        completion_year: completionYmd ? (parseInt(completionYmd.slice(0, 4), 10) || 0) : 0,
+      };
+    })
+    .filter((c) => c.name);
+
+  const totalCount = parsed.totalCount;
+  if (q) {
+    complexes = complexes.filter((c) => c.name.includes(q));
+  }
+
+  return {
+    complexes,
+    total_count: totalCount,
+    filtered_count: complexes.length,
+  };
+}
+
 module.exports = {
   ENDPOINT_MAP,
   VALID_ASSET_TYPES,
@@ -291,4 +345,5 @@ module.exports = {
   median,
   getPastMonths,
   fetchTrend,
+  fetchComplexList,
 };

@@ -12,6 +12,7 @@ const {
   median,
   getPastMonths,
   fetchTrend,
+  fetchComplexList,
 } = require("../src/molit");
 
 const SAMPLE_APT_TRADE_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -427,4 +428,62 @@ test("fetchTrend includes error entry for failed month without aborting", async 
     now,
   });
   assert.equal(result.trend[0].error, "upstream_error");
+
+// ─── fetchComplexList ─────────────────────────────────────────────
+const SAMPLE_COMPLEX_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<response>
+  <header><resultCode>000</resultCode><resultMsg>NORMAL SERVICE.</resultMsg></header>
+  <body>
+    <items>
+      <item>
+        <aptCode>11680000001</aptCode>
+        <aptName>래미안 퍼스티지</aptName>
+        <umdNm>반포동</umdNm>
+        <roadNm>반포대로</roadNm>
+        <roadNmBonbun>155</roadNmBonbun>
+        <jibun>23-1</jibun>
+        <totalHouseHoldCount>2444</totalHouseHoldCount>
+        <completionYmd>20091201</completionYmd>
+      </item>
+      <item>
+        <aptCode>11680000002</aptCode>
+        <aptName>아크로리버파크</aptName>
+        <umdNm>반포동</umdNm>
+        <roadNm>신반포로</roadNm>
+        <roadNmBonbun>11</roadNmBonbun>
+        <jibun>1-1</jibun>
+        <totalHouseHoldCount>1612</totalHouseHoldCount>
+        <completionYmd>20161101</completionYmd>
+      </item>
+    </items>
+    <totalCount>2</totalCount>
+  </body>
+</response>`;
+
+test("fetchComplexList parses complex XML correctly", async () => {
+  const mockFetch = async () => ({ ok: true, text: async () => SAMPLE_COMPLEX_XML });
+  const result = await fetchComplexList({ lawdCd: "11680", q: null, numOfRows: 50, serviceKey: "key", fetchImpl: mockFetch });
+  assert.equal(result.error, undefined);
+  assert.equal(result.complexes.length, 2);
+  assert.equal(result.complexes[0].name, "래미안 퍼스티지");
+  assert.equal(result.complexes[0].total_households, 2444);
+  assert.equal(result.complexes[0].completion_year, 2009);
+  assert.equal(result.complexes[0].road_address, "반포대로 155");
+  assert.equal(result.total_count, 2);
+});
+
+test("fetchComplexList filters by q", async () => {
+  const mockFetch = async () => ({ ok: true, text: async () => SAMPLE_COMPLEX_XML });
+  const result = await fetchComplexList({ lawdCd: "11680", q: "래미안", numOfRows: 50, serviceKey: "key", fetchImpl: mockFetch });
+  assert.equal(result.complexes.length, 1);
+  assert.equal(result.complexes[0].name, "래미안 퍼스티지");
+  assert.equal(result.filtered_count, 1);
+  assert.equal(result.total_count, 2);
+});
+
+test("fetchComplexList returns error on upstream failure", async () => {
+  const mockFetch = async () => ({ ok: false, status: 503, text: async () => "" });
+  const result = await fetchComplexList({ lawdCd: "11680", q: null, numOfRows: 50, serviceKey: "key", fetchImpl: mockFetch });
+  assert.equal(result.error, "upstream_error");
+});
 });
