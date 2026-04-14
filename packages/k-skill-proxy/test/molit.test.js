@@ -347,3 +347,84 @@ test("fetchTransactions returns error for API error code", async () => {
 
   assert.equal(result.error, "molit_api_030");
 });
+
+// ─── getPastMonths ────────────────────────────────────────────────
+const { getPastMonths, fetchTrend } = require("../src/molit");
+
+test("getPastMonths returns N months ending at current KST month", () => {
+  const now = new Date("2024-03-15T12:00:00Z"); // KST = 2024-03-15
+  const result = getPastMonths(3, now);
+  assert.deepEqual(result, ["202401", "202402", "202403"]);
+});
+
+test("getPastMonths handles year boundary correctly", () => {
+  const now = new Date("2024-01-20T12:00:00Z"); // KST = 2024-01-20
+  const result = getPastMonths(3, now);
+  assert.deepEqual(result, ["202311", "202312", "202401"]);
+});
+
+test("getPastMonths returns 1-element array for months=1", () => {
+  const now = new Date("2024-06-10T12:00:00Z");
+  const result = getPastMonths(1, now);
+  assert.deepEqual(result, ["202406"]);
+});
+
+test("fetchTrend returns monthly summaries", async () => {
+  let callCount = 0;
+  const mockFetch = async () => {
+    callCount++;
+    return { ok: true, text: async () => SAMPLE_APT_TRADE_XML };
+  };
+  const now = new Date("2024-03-15T12:00:00Z");
+  const result = await fetchTrend({
+    assetType: "apartment",
+    dealType: "trade",
+    lawdCd: "11680",
+    months: 2,
+    aptName: null,
+    numOfRows: 100,
+    serviceKey: "key",
+    fetchImpl: mockFetch,
+    now,
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.trend.length, 2);
+  assert.equal(result.trend[0].month, "202402");
+  assert.equal(result.trend[1].month, "202403");
+  assert.equal(callCount, 2);
+});
+
+test("fetchTrend filters by aptName", async () => {
+  const mockFetch = async () => ({ ok: true, text: async () => SAMPLE_APT_TRADE_XML });
+  const now = new Date("2024-03-15T12:00:00Z");
+  const result = await fetchTrend({
+    assetType: "apartment",
+    dealType: "trade",
+    lawdCd: "11680",
+    months: 1,
+    aptName: "아크로리버",
+    numOfRows: 100,
+    serviceKey: "key",
+    fetchImpl: mockFetch,
+    now,
+  });
+  // SAMPLE_APT_TRADE_XML has 1 아크로리버 item (after cancel filter removes 래미안 duplicate)
+  assert.equal(result.trend[0].summary.sample_count, 1);
+});
+
+test("fetchTrend includes error entry for failed month without aborting", async () => {
+  const mockFetch = async () => ({ ok: false, status: 500, text: async () => "" });
+  const now = new Date("2024-03-15T12:00:00Z");
+  const result = await fetchTrend({
+    assetType: "apartment",
+    dealType: "trade",
+    lawdCd: "11680",
+    months: 1,
+    aptName: null,
+    numOfRows: 100,
+    serviceKey: "key",
+    fetchImpl: mockFetch,
+    now,
+  });
+  assert.equal(result.trend[0].error, "upstream_error");
+});

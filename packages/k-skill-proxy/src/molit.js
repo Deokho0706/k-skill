@@ -243,6 +243,39 @@ async function fetchTransactions({ assetType, dealType, lawdCd, dealYmd, numOfRo
   };
 }
 
+const KST_OFFSET_MS_MOLIT = 9 * 60 * 60 * 1000;
+
+function getPastMonths(n, now = new Date()) {
+  const kst = new Date(now.getTime() + KST_OFFSET_MS_MOLIT);
+  const months = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth() - i, 1));
+    const y = d.getUTCFullYear();
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    months.push(`${y}${m}`);
+  }
+  return months;
+}
+
+async function fetchTrend({ assetType, dealType, lawdCd, months = 6, aptName, numOfRows = 100, serviceKey, fetchImpl, now }) {
+  const monthList = getPastMonths(months, now);
+  const results = await Promise.all(
+    monthList.map(async (dealYmd) => {
+      const result = await fetchTransactions({ assetType, dealType, lawdCd, dealYmd, numOfRows, serviceKey, fetchImpl });
+      if (result.error) {
+        return { month: dealYmd, error: result.error, message: result.message };
+      }
+      let items = result.items;
+      if (aptName) {
+        items = items.filter((it) => it.name && it.name.includes(aptName));
+      }
+      const summary = dealType === "trade" ? computeTradeSummary(items) : computeRentSummary(items);
+      return { month: dealYmd, summary, item_count: items.length };
+    })
+  );
+  return { trend: results };
+}
+
 module.exports = {
   ENDPOINT_MAP,
   VALID_ASSET_TYPES,
@@ -255,4 +288,6 @@ module.exports = {
   computeRentSummary,
   fetchTransactions,
   median,
+  getPastMonths,
+  fetchTrend,
 };
