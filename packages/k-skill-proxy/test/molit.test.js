@@ -428,6 +428,7 @@ test("fetchTrend includes error entry for failed month without aborting", async 
     now,
   });
   assert.equal(result.trend[0].error, "upstream_error");
+});
 
 // ─── fetchComplexList ─────────────────────────────────────────────
 const SAMPLE_COMPLEX_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -485,5 +486,4 @@ test("fetchComplexList returns error on upstream failure", async () => {
   const mockFetch = async () => ({ ok: false, status: 503, text: async () => "" });
   const result = await fetchComplexList({ lawdCd: "11680", q: null, numOfRows: 50, serviceKey: "key", fetchImpl: mockFetch });
   assert.equal(result.error, "upstream_error");
-});
 });
