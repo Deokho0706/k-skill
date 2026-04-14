@@ -13,8 +13,8 @@ const {
   normalizeMfdsDrugLookupQuery,
   normalizeMfdsFoodSafetyQuery
 } = require("./mfds");
-const { fetchTransactions, VALID_ASSET_TYPES, VALID_DEAL_TYPES } = require("./molit");
-const { searchRegionCode } = require("./region-lookup");
+const { fetchTransactions, VALID_ASSET_TYPES, VALID_DEAL_TYPES, fetchTrend, fetchComplexList, fetchCompare } = require("./molit");
+const { searchRegionCode, loadRegionCodes } = require("./region-lookup");
 const { resolveEducationOfficeFromNaturalLanguage } = require("./neis-office-codes");
 const AIR_KOREA_UPSTREAM_BASE_URL = "http://apis.data.go.kr";
 const DATA_GO_KR_UPSTREAM_BASE_URL = "https://apis.data.go.kr";
@@ -494,6 +494,67 @@ function normalizeRegionCodeQuery(query) {
     throw new Error("Provide q (region name query).");
   }
   return { q };
+}
+
+function normalizeComplexQuery(query) {
+  const lawdCd = trimOrNull(query.lawd_cd ?? query.lawdCd);
+  if (!lawdCd || !/^\d{5}$/.test(lawdCd)) {
+    throw new Error("Provide lawd_cd as a 5-digit region code.");
+  }
+  const q = trimOrNull(query.q ?? query.query) || null;
+  const numOfRows = parseInteger(query.num_of_rows ?? query.numOfRows, 50);
+  if (numOfRows < 1 || numOfRows > 200) {
+    throw new Error("num_of_rows must be between 1 and 200.");
+  }
+  return { lawdCd, q, numOfRows };
+}
+
+function normalizeTrendQuery(query) {
+  const lawdCd = trimOrNull(query.lawd_cd ?? query.lawdCd);
+  if (!lawdCd || !/^\d{5}$/.test(lawdCd)) {
+    throw new Error("Provide lawd_cd as a 5-digit region code.");
+  }
+  const months = parseInteger(query.months, 6);
+  if (months < 1 || months > 24) {
+    throw new Error("months must be between 1 and 24.");
+  }
+  const aptName = trimOrNull(query.apt_name ?? query.aptName) || null;
+  const numOfRows = parseInteger(query.num_of_rows ?? query.numOfRows, 100);
+  if (numOfRows < 1 || numOfRows > 1000) {
+    throw new Error("num_of_rows must be between 1 and 1000.");
+  }
+  return { lawdCd, months, aptName, numOfRows };
+}
+
+function normalizeCompareQuery(query) {
+  const rawLawdCds = trimOrNull(query.lawd_cds ?? query.lawdCds);
+  if (!rawLawdCds) {
+    throw new Error("Provide lawd_cds as comma-separated 5-digit region codes.");
+  }
+  const lawdCds = rawLawdCds.split(",").map((s) => s.trim()).filter(Boolean);
+  if (lawdCds.length < 2 || lawdCds.length > 10) {
+    throw new Error("lawd_cds must contain 2 to 10 region codes.");
+  }
+  for (const cd of lawdCds) {
+    if (!/^\d{5}$/.test(cd)) {
+      throw new Error(`Invalid lawd_cd: "${cd}". Each code must be exactly 5 digits.`);
+    }
+  }
+  const dealYmd = trimOrNull(query.deal_ymd ?? query.dealYmd);
+  if (!dealYmd || !/^\d{6}$/.test(dealYmd)) {
+    throw new Error("Provide deal_ymd as YYYYMM.");
+  }
+  const numOfRows = parseInteger(query.num_of_rows ?? query.numOfRows, 100);
+  if (numOfRows < 1 || numOfRows > 1000) {
+    throw new Error("num_of_rows must be between 1 and 1000.");
+  }
+  return { lawdCds, dealYmd, numOfRows };
+}
+
+function findRegionNameByLawdCd(lawdCd) {
+  const entries = loadRegionCodes();
+  const entry = entries.find((e) => e.lawd_cd === lawdCd);
+  return entry ? entry.name : "";
 }
 
 function normalizeHanRiverWaterLevelQuery(query) {
@@ -1441,6 +1502,175 @@ function buildServer({ env = process.env, provider = null, now = () => new Date(
       }
     };
 
+    cache.set(cacheKey, payload, config.cacheTtlMs);
+    return payload;
+  });
+
+  app.get("/v1/real-estate/complex", async (request, reply) => {
+    let normalized;
+    try {
+      normalized = normalizeComplexQuery(request.query || {});
+    } catch (error) {
+      reply.code(400);
+      return { error: "bad_request", message: error.message };
+    }
+
+    const cacheKey = makeCacheKey({ route: "real-estate-complex", ...normalized });
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return { ...cached, proxy: { ...cached.proxy, cache: { hit: true, ttl_ms: config.cacheTtlMs } } };
+    }
+
+    if (!config.molitApiKey) {
+      reply.code(503);
+      return {
+        error: "upstream_not_configured",
+        message: "DATA_GO_KR_API_KEY is not configured on the proxy server.",
+        proxy: { name: config.proxyName, cache: { hit: false, ttl_ms: config.cacheTtlMs } }
+      };
+    }
+
+    const result = await fetchComplexList({
+      lawdCd: normalized.lawdCd,
+      q: normalized.q,
+      numOfRows: normalized.numOfRows,
+      serviceKey: config.molitApiKey,
+    });
+
+    if (result.error) {
+      reply.code(502);
+      return {
+        ...result,
+        proxy: { name: config.proxyName, cache: { hit: false, ttl_ms: config.cacheTtlMs }, requested_at: new Date().toISOString() }
+      };
+    }
+
+    const payload = {
+      ...result,
+      query: { lawd_cd: normalized.lawdCd, q: normalized.q },
+      proxy: { name: config.proxyName, cache: { hit: false, ttl_ms: config.cacheTtlMs }, requested_at: new Date().toISOString() }
+    };
+    cache.set(cacheKey, payload, config.cacheTtlMs);
+    return payload;
+  });
+
+  app.get("/v1/real-estate/:assetType/:dealType/trend", async (request, reply) => {
+    const { assetType, dealType } = request.params;
+
+    if (!VALID_ASSET_TYPES.has(assetType)) {
+      reply.code(404);
+      return { error: "not_found", message: `Unknown asset type: ${assetType}. Valid: apartment, officetel, villa, single-house, commercial` };
+    }
+    if (!VALID_DEAL_TYPES.has(dealType)) {
+      reply.code(404);
+      return { error: "not_found", message: `Unknown deal type: ${dealType}. Valid: trade, rent` };
+    }
+    if (assetType === "commercial" && dealType === "rent") {
+      reply.code(404);
+      return { error: "not_found", message: "commercial/rent is not supported." };
+    }
+
+    let normalized;
+    try {
+      normalized = normalizeTrendQuery(request.query || {});
+    } catch (error) {
+      reply.code(400);
+      return { error: "bad_request", message: error.message };
+    }
+
+    const cacheKey = makeCacheKey({ route: "real-estate-trend", assetType, dealType, ...normalized });
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return { ...cached, proxy: { ...cached.proxy, cache: { hit: true, ttl_ms: config.cacheTtlMs } } };
+    }
+
+    if (!config.molitApiKey) {
+      reply.code(503);
+      return {
+        error: "upstream_not_configured",
+        message: "DATA_GO_KR_API_KEY is not configured on the proxy server.",
+        proxy: { name: config.proxyName, cache: { hit: false, ttl_ms: config.cacheTtlMs } }
+      };
+    }
+
+    const result = await fetchTrend({
+      assetType,
+      dealType,
+      lawdCd: normalized.lawdCd,
+      months: normalized.months,
+      aptName: normalized.aptName,
+      numOfRows: normalized.numOfRows,
+      serviceKey: config.molitApiKey,
+    });
+
+    const payload = {
+      ...result,
+      query: { asset_type: assetType, deal_type: dealType, lawd_cd: normalized.lawdCd, months: normalized.months, apt_name: normalized.aptName },
+      proxy: { name: config.proxyName, cache: { hit: false, ttl_ms: config.cacheTtlMs }, requested_at: new Date().toISOString() }
+    };
+    cache.set(cacheKey, payload, config.cacheTtlMs);
+    return payload;
+  });
+
+  app.get("/v1/real-estate/:assetType/:dealType/compare", async (request, reply) => {
+    const { assetType, dealType } = request.params;
+
+    if (!VALID_ASSET_TYPES.has(assetType)) {
+      reply.code(404);
+      return { error: "not_found", message: `Unknown asset type: ${assetType}. Valid: apartment, officetel, villa, single-house, commercial` };
+    }
+    if (!VALID_DEAL_TYPES.has(dealType)) {
+      reply.code(404);
+      return { error: "not_found", message: `Unknown deal type: ${dealType}. Valid: trade, rent` };
+    }
+    if (assetType === "commercial" && dealType === "rent") {
+      reply.code(404);
+      return { error: "not_found", message: "commercial/rent is not supported." };
+    }
+
+    let normalized;
+    try {
+      normalized = normalizeCompareQuery(request.query || {});
+    } catch (error) {
+      reply.code(400);
+      return { error: "bad_request", message: error.message };
+    }
+
+    const cacheKey = makeCacheKey({ route: "real-estate-compare", assetType, dealType, ...normalized });
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      return { ...cached, proxy: { ...cached.proxy, cache: { hit: true, ttl_ms: config.cacheTtlMs } } };
+    }
+
+    if (!config.molitApiKey) {
+      reply.code(503);
+      return {
+        error: "upstream_not_configured",
+        message: "DATA_GO_KR_API_KEY is not configured on the proxy server.",
+        proxy: { name: config.proxyName, cache: { hit: false, ttl_ms: config.cacheTtlMs } }
+      };
+    }
+
+    const result = await fetchCompare({
+      assetType,
+      dealType,
+      lawdCds: normalized.lawdCds,
+      dealYmd: normalized.dealYmd,
+      numOfRows: normalized.numOfRows,
+      serviceKey: config.molitApiKey,
+    });
+
+    const regions = result.regions.map((r) => ({
+      ...r,
+      region_name: r.error ? "" : findRegionNameByLawdCd(r.lawd_cd),
+    }));
+
+    const payload = {
+      regions,
+      sorted_by: "median_price_desc",
+      query: { asset_type: assetType, deal_type: dealType, lawd_cds: normalized.lawdCds, deal_ymd: normalized.dealYmd },
+      proxy: { name: config.proxyName, cache: { hit: false, ttl_ms: config.cacheTtlMs }, requested_at: new Date().toISOString() }
+    };
     cache.set(cacheKey, payload, config.cacheTtlMs);
     return payload;
   });
@@ -2523,6 +2753,10 @@ module.exports = {
   normalizeOpinetDetailQuery,
   normalizeNeisSchoolMealQuery,
   normalizeNeisSchoolSearchQuery,
+  normalizeComplexQuery,
+  normalizeTrendQuery,
+  normalizeCompareQuery,
+  findRegionNameByLawdCd,
   normalizeRealEstateQuery,
   normalizeRegionCodeQuery,
   normalizeSeoulSubwayQuery,
