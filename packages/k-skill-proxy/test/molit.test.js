@@ -10,6 +10,8 @@ const {
   computeRentSummary,
   fetchTransactions,
   median,
+  getPastMonths,
+  fetchTrend,
 } = require("../src/molit");
 
 const SAMPLE_APT_TRADE_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -349,8 +351,6 @@ test("fetchTransactions returns error for API error code", async () => {
 });
 
 // ─── getPastMonths ────────────────────────────────────────────────
-const { getPastMonths, fetchTrend } = require("../src/molit");
-
 test("getPastMonths returns N months ending at current KST month", () => {
   const now = new Date("2024-03-15T12:00:00Z"); // KST = 2024-03-15
   const result = getPastMonths(3, now);

@@ -243,10 +243,10 @@ async function fetchTransactions({ assetType, dealType, lawdCd, dealYmd, numOfRo
   };
 }
 
-const KST_OFFSET_MS_MOLIT = 9 * 60 * 60 * 1000;
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 function getPastMonths(n, now = new Date()) {
-  const kst = new Date(now.getTime() + KST_OFFSET_MS_MOLIT);
+  const kst = new Date(now.getTime() + KST_OFFSET_MS);
   const months = [];
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth() - i, 1));
@@ -257,7 +257,7 @@ function getPastMonths(n, now = new Date()) {
   return months;
 }
 
-async function fetchTrend({ assetType, dealType, lawdCd, months = 6, aptName, numOfRows = 100, serviceKey, fetchImpl, now }) {
+async function fetchTrend({ assetType, dealType, lawdCd, months = 6, aptName, numOfRows = 100, serviceKey, fetchImpl, now = new Date() }) {
   const monthList = getPastMonths(months, now);
   const results = await Promise.all(
     monthList.map(async (dealYmd) => {
@@ -266,10 +266,11 @@ async function fetchTrend({ assetType, dealType, lawdCd, months = 6, aptName, nu
         return { month: dealYmd, error: result.error, message: result.message };
       }
       let items = result.items;
+      let summary = result.summary;
       if (aptName) {
         items = items.filter((it) => it.name && it.name.includes(aptName));
+        summary = dealType === "trade" ? computeTradeSummary(items) : computeRentSummary(items);
       }
-      const summary = dealType === "trade" ? computeTradeSummary(items) : computeRentSummary(items);
       return { month: dealYmd, summary, item_count: items.length };
     })
   );
