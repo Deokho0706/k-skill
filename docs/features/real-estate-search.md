@@ -61,3 +61,34 @@ curl -fsS --get 'https://k-skill-proxy.nomadamas.org/v1/real-estate/officetel/tr
 
 - 원본 MCP 서버 (참고용): `https://github.com/tae0y/real-estate-mcp/tree/main`
 - 공식 데이터 출처: 공공데이터포털 (`https://www.data.go.kr`)
+
+## 가격 추이 조회
+
+```bash
+# 강남구 아파트 매매 최근 6개월 추이
+curl -fsS --get 'https://k-skill-proxy.nomadamas.org/v1/real-estate/apartment/trade/trend' \
+  --data-urlencode 'lawd_cd=11680' \
+  --data-urlencode 'months=6'
+
+# 특정 단지 필터 (래미안)
+curl -fsS --get 'https://k-skill-proxy.nomadamas.org/v1/real-estate/apartment/trade/trend' \
+  --data-urlencode 'lawd_cd=11680' \
+  --data-urlencode 'months=3' \
+  --data-urlencode 'apt_name=래미안'
+```
+
+## 단지 정보 조회
+
+```bash
+curl -fsS --get 'https://k-skill-proxy.nomadamas.org/v1/real-estate/complex' \
+  --data-urlencode 'lawd_cd=11680' \
+  --data-urlencode 'q=래미안'
+```
+
+## 지역 비교
+
+```bash
+curl -fsS --get 'https://k-skill-proxy.nomadamas.org/v1/real-estate/apartment/trade/compare' \
+  --data-urlencode 'lawd_cds=11680,11440,11500' \
+  --data-urlencode 'deal_ymd=202403'
+```

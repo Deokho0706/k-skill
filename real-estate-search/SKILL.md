@@ -21,6 +21,9 @@ metadata:
 - "성수동 오피스텔 월세 실거래 데이터 볼래"
 - "강남구 연립다세대 매매 실거래가"
 - "용산구 상업업무용 건물 거래 내역"
+- "잠실 래미안 최근 6개월 아파트 매매 추이 보여줘"
+- "강남구 아파트 단지 목록 알려줘"
+- "강남구 vs 마포구 vs 용산구 아파트 매매 시세 비교해줘"
 
 ## When not to use
 
@@ -73,6 +76,34 @@ GET /v1/real-estate/:assetType/:dealType?lawd_cd={코드}&deal_ymd={년월}
 | `commercial` | `trade` | 상업업무용 매매 |
 
 `commercial/rent`는 지원하지 않는다.
+
+### 가격 추이 조회
+
+```
+GET /v1/real-estate/:assetType/:dealType/trend
+  ?lawd_cd={5자리코드}
+  &months={1-24, 기본 6}
+  &apt_name={단지명 필터, 선택}
+  &num_of_rows={월별 건수, 기본 100}
+```
+
+### 단지 정보 조회
+
+```
+GET /v1/real-estate/complex
+  ?lawd_cd={5자리코드}
+  &q={단지명 검색어, 선택}
+  &num_of_rows={기본 50, 최대 200}
+```
+
+### 지역 비교
+
+```
+GET /v1/real-estate/:assetType/:dealType/compare
+  ?lawd_cds={코드1,코드2,..., 2-10개}
+  &deal_ymd={YYYYMM}
+  &num_of_rows={기본 100}
+```
 
 ## Example requests
 
