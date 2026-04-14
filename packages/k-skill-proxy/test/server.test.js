@@ -2705,3 +2705,199 @@ test("mfds product-report endpoint uses live key with server-side filter", async
   assert.ok(fetchCalls.some((entry) => entry.includes("RAWMTRL_NM=")));
   assert.ok(!response.json().warnings || !response.json().warnings.some((w) => /sample feed/.test(w)));
 });
+
+test("real estate complex endpoint returns 400 for missing lawd_cd", async (t) => {
+  const app = buildServer();
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/complex"
+  });
+
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.json().error, "bad_request");
+});
+
+test("real estate complex endpoint returns 503 without API key", async (t) => {
+  const app = buildServer();
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/complex?lawd_cd=11680"
+  });
+
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.json().error, "upstream_not_configured");
+});
+
+test("real estate trend endpoint returns 400 for missing lawd_cd", async (t) => {
+  const app = buildServer();
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/apartment/trade/trend?months=3"
+  });
+
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.json().error, "bad_request");
+});
+
+test("real estate trend endpoint returns 400 for invalid months", async (t) => {
+  const app = buildServer();
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/apartment/trade/trend?lawd_cd=11680&months=99"
+  });
+
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.json().error, "bad_request");
+});
+
+test("real estate trend endpoint returns 503 without API key", async (t) => {
+  const app = buildServer();
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/apartment/trade/trend?lawd_cd=11680&months=3"
+  });
+
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.json().error, "upstream_not_configured");
+});
+
+test("real estate trend endpoint returns 404 for invalid asset type", async (t) => {
+  const app = buildServer({
+    env: { DATA_GO_KR_API_KEY: "test-key" }
+  });
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/unknown/trade/trend?lawd_cd=11680&months=3"
+  });
+
+  assert.equal(response.statusCode, 404);
+});
+
+test("real estate trend endpoint returns 404 for commercial/rent", async (t) => {
+  const app = buildServer({
+    env: { DATA_GO_KR_API_KEY: "test-key" }
+  });
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/commercial/rent/trend?lawd_cd=11680&months=3"
+  });
+
+  assert.equal(response.statusCode, 404);
+});
+
+test("real estate compare endpoint returns 400 for missing lawd_cds", async (t) => {
+  const app = buildServer();
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/apartment/trade/compare?deal_ymd=202403"
+  });
+
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.json().error, "bad_request");
+});
+
+test("real estate compare endpoint returns 400 for single lawd_cd (need 2+)", async (t) => {
+  const app = buildServer();
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/apartment/trade/compare?lawd_cds=11680&deal_ymd=202403"
+  });
+
+  assert.equal(response.statusCode, 400);
+  assert.equal(response.json().error, "bad_request");
+});
+
+test("real estate compare endpoint returns 503 without API key", async (t) => {
+  const app = buildServer();
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/apartment/trade/compare?lawd_cds=11680,11110&deal_ymd=202403"
+  });
+
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.json().error, "upstream_not_configured");
+});
+
+test("real estate compare endpoint returns 404 for invalid asset type", async (t) => {
+  const app = buildServer({
+    env: { DATA_GO_KR_API_KEY: "test-key" }
+  });
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/unknown/trade/compare?lawd_cds=11680,11110&deal_ymd=202403"
+  });
+
+  assert.equal(response.statusCode, 404);
+});
+
+test("real estate compare endpoint returns 404 for commercial/rent", async (t) => {
+  const app = buildServer({
+    env: { DATA_GO_KR_API_KEY: "test-key" }
+  });
+
+  t.after(async () => {
+    await app.close();
+  });
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/real-estate/commercial/rent/compare?lawd_cds=11680,11110&deal_ymd=202403"
+  });
+
+  assert.equal(response.statusCode, 404);
+});

@@ -1667,7 +1667,7 @@ function buildServer({ env = process.env, provider = null, now = () => new Date(
 
     const payload = {
       regions,
-      sorted_by: "median_price_desc",
+      sorted_by: dealType === "rent" ? "median_deposit_desc" : "median_price_desc",
       query: { asset_type: assetType, deal_type: dealType, lawd_cds: normalized.lawdCds, deal_ymd: normalized.dealYmd },
       proxy: { name: config.proxyName, cache: { hit: false, ttl_ms: config.cacheTtlMs }, requested_at: new Date().toISOString() }
     };
