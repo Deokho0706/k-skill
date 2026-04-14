@@ -13,6 +13,7 @@ const {
   getPastMonths,
   fetchTrend,
   fetchComplexList,
+  fetchCompare,
 } = require("../src/molit");
 
 const SAMPLE_APT_TRADE_XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -486,4 +487,67 @@ test("fetchComplexList returns error on upstream failure", async () => {
   const mockFetch = async () => ({ ok: false, status: 503, text: async () => "" });
   const result = await fetchComplexList({ lawdCd: "11680", q: null, numOfRows: 50, serviceKey: "key", fetchImpl: mockFetch });
   assert.equal(result.error, "upstream_error");
+});
+
+// ─── fetchCompare ─────────────────────────────────────────────────
+const XML_LOW = `<?xml version="1.0" encoding="UTF-8"?>
+<response>
+  <header><resultCode>000</resultCode><resultMsg>NORMAL SERVICE.</resultMsg></header>
+  <body>
+    <items>
+      <item>
+        <aptNm>마포래미안</aptNm><umdNm>마포동</umdNm><excluUseAr>59.9</excluUseAr>
+        <floor>5</floor><dealAmount>80,000</dealAmount><dealYear>2024</dealYear>
+        <dealMonth>3</dealMonth><dealDay>5</dealDay><buildYear>2010</buildYear>
+        <dealingGbn>중개거래</dealingGbn><cdealType></cdealType>
+      </item>
+    </items>
+    <totalCount>1</totalCount>
+  </body>
+</response>`;
+
+test("fetchCompare returns regions sorted by median price desc", async () => {
+  const xmlList = [SAMPLE_APT_TRADE_XML, XML_LOW];
+  let callIndex = 0;
+  const mockFetch = async () => {
+    const xml = xmlList[callIndex++ % 2];
+    return { ok: true, text: async () => xml };
+  };
+  const result = await fetchCompare({
+    assetType: "apartment",
+    dealType: "trade",
+    lawdCds: ["11680", "11440"],
+    dealYmd: "202403",
+    numOfRows: 100,
+    serviceKey: "key",
+    fetchImpl: mockFetch,
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.regions.length, 2);
+  // 11680 has median 212500, 11440 has median 80000 → 11680 first
+  assert.equal(result.regions[0].lawd_cd, "11680");
+  assert.ok(result.regions[0].summary.median_price_10k > result.regions[1].summary.median_price_10k);
+});
+
+test("fetchCompare includes error entry without failing all", async () => {
+  let callIndex = 0;
+  const mockFetch = async () => {
+    callIndex++;
+    if (callIndex === 1) return { ok: false, status: 500, text: async () => "" };
+    return { ok: true, text: async () => SAMPLE_APT_TRADE_XML };
+  };
+  const result = await fetchCompare({
+    assetType: "apartment",
+    dealType: "trade",
+    lawdCds: ["11680", "11440"],
+    dealYmd: "202403",
+    numOfRows: 100,
+    serviceKey: "key",
+    fetchImpl: mockFetch,
+  });
+  assert.equal(result.regions.length, 2);
+  const errored = result.regions.find((r) => r.error);
+  assert.ok(errored);
+  // errored region should be sorted to end
+  assert.equal(result.regions[1].error, "upstream_error");
 });

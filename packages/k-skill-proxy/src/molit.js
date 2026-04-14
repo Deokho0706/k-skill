@@ -331,6 +331,33 @@ async function fetchComplexList({ lawdCd, q, numOfRows = 50, serviceKey, fetchIm
   };
 }
 
+async function fetchCompare({ assetType, dealType, lawdCds, dealYmd, numOfRows = 100, serviceKey, fetchImpl }) {
+  const results = await Promise.all(
+    lawdCds.map(async (lawdCd) => {
+      const result = await fetchTransactions({ assetType, dealType, lawdCd, dealYmd, numOfRows, serviceKey, fetchImpl });
+      if (result.error) {
+        return { lawd_cd: lawdCd, error: result.error, message: result.message };
+      }
+      return {
+        lawd_cd: lawdCd,
+        summary: result.summary,
+        item_count: result.filtered_count,
+      };
+    })
+  );
+
+  results.sort((a, b) => {
+    if (a.error && b.error) return 0;
+    if (a.error) return 1;
+    if (b.error) return -1;
+    const aVal = a.summary.median_price_10k ?? a.summary.median_deposit_10k ?? 0;
+    const bVal = b.summary.median_price_10k ?? b.summary.median_deposit_10k ?? 0;
+    return bVal - aVal;
+  });
+
+  return { regions: results };
+}
+
 module.exports = {
   ENDPOINT_MAP,
   VALID_ASSET_TYPES,
@@ -346,4 +373,5 @@ module.exports = {
   getPastMonths,
   fetchTrend,
   fetchComplexList,
+  fetchCompare,
 };
